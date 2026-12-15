@@ -20,6 +20,7 @@ Scripts locate data relative to their own directory. Run the commands below from
 | Experiment 1, Figure 3(b) | `Fig3_EM_weibull.py` | Weibull sample, six candidate fits, histogram and fitted PDF |
 | Experiment 1, Figure 3(c) | `Fig3_EM_normal_mixture.py` | Normal-mixture sample and fits |
 | Experiment 1, Figure 3(d) | `Fig3_EM_normal_lognormal.py` | Normal–lognormal sample and fits |
+| Experiment 1, ESM Section S4 | `Initialization_check.py` | Selected L and BIC changes for individual starts and after omitting each start |
 | Experiment 2, Figure 4 | `Fig4_ODE_Vol.py` | Four population-trajectory comparisons |
 | Experiment 3, Figure 5(a,b) | `3d_KM_St.py`, `3d_KM_It.py` | Susceptible and infected trajectories for three initial conditions |
 | Experiment 4, Table 1 | `Fit_sensitivity_normal.py` | Six fits to the normal sensitivity sample |
@@ -65,6 +66,16 @@ Then run the plotting and reporting commands above. Synthetic samples contain 10
 All exact-observation fits compare `L = 3, 5, 10, 20, 50, 100`, with shapes `1,...,L` and one common rate. Each candidate uses six deterministic starts: five uniform-weight starts and one shape-bin start. The latter combines 95% bin frequencies and 5% uniform weights. Stopping checks likelihood, rate and weights for five consecutive iterations. Each start allows 6,000 iterations; the best unfinished start receives up to 20,000 additional iterations. 
 
 The interval-data example uses the same initialization formulas applied to upper bounds, six starts per candidate, 30,000 initial iterations and the same continuation rule. 
+
+## EM initialization sensitivity (ESM Section S4)
+
+Run the following command in `GithubCode/`, alongside the Figure 3 scripts:
+
+```text
+python Initialization_check.py
+```
+
+The script compares all six starts with each start alone and with each set of five starts. It writes `comparison.csv` in the same directory. For each sample, `omit_L` gives the selected L after excluding the indicated start, and the largest `omit_delta_BIC` gives the maximum BIC increase relative to using all six starts.
 
 ## CPU timing and supplementary numerical outputs
 
