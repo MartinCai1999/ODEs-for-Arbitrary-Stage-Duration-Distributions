@@ -69,8 +69,6 @@ The interval-data example uses the same initialization formulas applied to upper
 
 ## EM initialization sensitivity (ESM Section S4)
 
-Run the following command in `GithubCode/`:
-
 ```text
 python Initialization_check.py
 ```
