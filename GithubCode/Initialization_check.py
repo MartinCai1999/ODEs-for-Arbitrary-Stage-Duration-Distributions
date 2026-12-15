@@ -1,38 +1,58 @@
-from pathlib import Path
+"""Reproduce the initialization sensitivity analysis in ESM Section S4."""
+import csv, json
+from scipy.special import gammaln, logsumexp
 import numpy as np
-from scipy.special import gammaln,logsumexp
-import json,csv
-root=Path(__file__).resolve().parent
-rows=[]
-for name in ['lognormal','weibull','normal_mixture','normal_lognormal']:
-    x=np.loadtxt(root/(name+'.csv'),skiprows=1)
-    runs=json.loads((root/(name+'.json')).read_text())
-    # exclude any extra iterations awarded to a winning start.
-    initial=[a for a in runs if a['stage']=='initial']
-    assert len(x)==10000 and len(initial)==36
-    grid=[3,5,10,20,50,100]
-    scores=np.zeros((6,6))
-    for a in initial:
-        f=a['fit']
-        L=f['L']
-        k=np.arange(1,L+1)
-        w=np.array(f['weights'])
-        r=f['rate']
-        # Re-evaluate the observed likelihood independently of the EM routine.
-        with np.errstate(divide='ignore'):
-            terms=np.log(w)+k*np.log(r)+(k-1)*np.log(x[:,None])-gammaln(k)
-        ll=(logsumexp(terms,axis=1)-r*x).sum()
-        bic=L*np.log(len(x))-2*ll
-        assert abs(ll-f['loglik'])<1e-6 and abs(bic-f['BIC'])<1e-5
-        scores[grid.index(L),a['start']-1]=bic
-    best=scores.min()
+from study import MAIN, CANDIDATES, ROOT, sample
+from em_core import initializations, fit_em
+
+
+def compare(name):
+    # Use the original sample, or regenerate it from the Experiment 1 seed.
+    path = ROOT / "data" / f"{name}.csv"
+    x = np.loadtxt(path, skiprows=1) if path.exists() else sample(name)
+    folder = ROOT / "results" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    archive = folder / "initial_fits.json"
+    runs = json.loads(archive.read_text()) if archive.exists() else []
+    fits = {(a["fit"]["L"], a["start"]): a["fit"] for a in runs
+            if a["stage"] == "initial"}
+    sizes = np.array(CANDIDATES)
+    scores = np.empty((len(sizes), 6))
+    for i, L in enumerate(CANDIDATES):
+        # Give each start the same iteration budget before any continuation.
+        for j, (rate, weights) in enumerate(initializations(x, L)):
+            if (L, j+1) not in fits:
+                fit = fit_em(x, L, rate, weights)
+                fit["weights"] = fit["weights"].tolist()
+                fits[L, j+1] = fit
+                runs.append(dict(stage="initial", start=j+1, fit=fit))
+                archive.write_text(json.dumps(runs, default=lambda v: v.item()))
+
+            # Evaluate the observed log-likelihood before any extra iterations.
+            fit = fits[L, j+1]
+            k = np.arange(1, L+1)
+            r = fit["rate"]
+            with np.errstate(divide="ignore"):
+                terms = np.log(fit["weights"]) + k*np.log(r) + (k-1)*np.log(x[:, None]) - gammaln(k)
+            ll = (logsumexp(terms, axis=1) - r*x).sum()
+            if abs(ll - fit["loglik"]) > 1e-6:
+                raise ValueError(f"Check the sample and saved fits for {name}.")
+            scores[i, j] = L*np.log(len(x)) - 2*ll
+        print(f"{name}: completed L={L}", flush=True)
+
+    # Minimize BIC over all sizes and starts, then omit one start at a time.
+    best = scores.min()
     for j in range(6):
-        # Select L with a single start and with that start omitted.
-        single=scores[:,j]
-        rest=np.delete(scores,j,axis=1)
-        rows.append([name,j+1,grid[single.argmin()],single.min()-best,grid[rest.min(axis=1).argmin()],rest.min()-best])
-    print(name,grid[scores.min(axis=1).argmin()],np.round(scores.min(axis=0)-best,5),[grid[i] for i in scores.argmin(axis=0)],max(a[-1] for a in rows[-6:]),sum(a['fit']['converged'] for a in initial))
-with (root/'comparison.csv').open('w',newline='') as f:
-    writer=csv.writer(f)
-    writer.writerow(['sample','start','single_L','single_delta_BIC','omit_L','omit_delta_BIC'])
-    writer.writerows(rows)
+        single = scores[:, j]
+        rest = np.delete(scores, j, axis=1).min(axis=1)
+        yield [name, j+1, sizes[single.argmin()], single.min()-best,
+               sizes[rest.argmin()], rest.min()-best]
+
+
+if __name__ == "__main__":
+    rows = [row for name in MAIN for row in compare(name)]
+    with (ROOT / "results" / "comparison.csv").open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["sample", "start", "single_L", "single_delta_BIC",
+                         "omit_L", "omit_delta_BIC"])
+        writer.writerows(rows)
